@@ -1,12 +1,12 @@
 <!DOCTYPE html>
 <!--
 ========================================================================
- MEGA ENGINEERING | PROJECT DESIGN CONTROL  -  Zoho Creator widget  -  V22.15
+ MEGA ENGINEERING | PROJECT DESIGN CONTROL  -  Zoho Creator widget  -  V22.16
 ========================================================================
  HOW TO INSTALL
    1. Open the widget code in Zoho Creator.
    2. Delete ALL old code.
-   3. Paste this whole file and save. The badge at the top shows "V22.15".
+   3. Paste this whole file and save. The badge at the top shows "V22.16".
 
  >>> ALL SETTINGS ARE IN ONE PLACE: the "MEGA SETTINGS" block, the first
      SCRIPT below (report names, projects list, waiting times, speed,
@@ -157,6 +157,11 @@
                       fixed-width top-bar boxes, scrollbar space kept, redraw
                       keeps scroll position + typing focus, a screen that
                       cannot be drawn shows a clear message box (no blank page).
+                      V22.16: Work_Key search fixed (field not in Zoho -> uses
+                      Logical_Task_Key, no false "no access"); slow reads 40 s
+                      and shown as info; pop-up "Check now" / "Issue now"
+                      opens the window directly; My Work checked again when you
+                      come back to the widget; close button on the alerts (bell) list.
 
  SAFETY DESIGN
    - Each layer replaces functions only if they exist, and wraps every
@@ -176,7 +181,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light">
-<title>MEGA Engineering | Project Design Control V22.15</title>
+<title>MEGA Engineering | Project Design Control V22.16</title>
 <script src="https://static.zohocdn.com/creator/widgets/version/2.0/widgetsdk-min.js"></script>
 <style>
 :root{
@@ -405,7 +410,7 @@ html{overflow-y:scroll;scrollbar-gutter:stable}</style>
 <header class="topbar">
   <div class="topbar-inner">
     <div class="logo">ME</div>
-    <div class="brand"><small>MEGA ENGINEERING</small><h1>Project Design Control <span id="buildBadge" style="font-size:10px;font-weight:900;padding:4px 7px;border-radius:999px;background:#ffffff22;border:1px solid #ffffff38;vertical-align:middle">V22.15</span></h1></div>
+    <div class="brand"><small>MEGA ENGINEERING</small><h1>Project Design Control <span id="buildBadge" style="font-size:10px;font-weight:900;padding:4px 7px;border-radius:999px;background:#ffffff22;border:1px solid #ffffff38;vertical-align:middle">V22.16</span></h1></div>
     <div class="top-search"><input id="globalSearch" placeholder="Universal search: tag, project, drawing, equipment, person, PDS…"><span class="search-mark">⌕</span></div>
     <div class="notification-wrap"><button id="notificationBell" class="notification-bell" type="button" title="System alerts">🔔<span id="notificationCount" class="notification-count hidden">0</span></button></div>
     <div id="connectionPill" class="connection-pill"><span class="dot"></span><span id="connectionText">Connecting</span></div><div id="sessionPill" class="session">Connecting to Zoho Creator…</div>
@@ -470,7 +475,7 @@ var MEGA_SETTINGS={
   /* ---------- 3. Waiting times (milliseconds: 1000 = 1 second) ---------- */
   TIMEOUTS:{
     CONNECT_TRIES_MS:[15000,20000,30000],  // waiting for Zoho login, one number per try
-    READ_MS:20000,                         // one report page read
+    READ_MS:40000,                         // one report page read (V22.16: 40 s - big reports on a busy Zoho)
     WRITE_MS:45000,                        // one save
     READ_RETRIES:2                         // extra tries when a read fails
   },
@@ -557,7 +562,7 @@ var MEGA_SETTINGS={
     var K="MEGA_ERRLOG",MAX=(MEGA_SETTINGS.ERRORS&&MEGA_SETTINGS.ERRORS.KEEP)||60;
     var R=window.MEGA_ERR={list:[],api:[],seen:0,listeners:[]};
     // V22.5: errors saved by an OLDER version are not shown again after an update (they were already fixed)
-    var BUILD_ID="V22.15";
+    var BUILD_ID="V22.16";
     try{var old=JSON.parse(localStorage.getItem(K)||"[]");if(Array.isArray(old))R.list=old.filter(function(x){return x&&x.build===BUILD_ID}).slice(-MAX);if(Array.isArray(old)&&old.length!==R.list.length){localStorage.setItem(K,JSON.stringify(R.list));localStorage.setItem(K+"_SEEN",String(R.list.length))}}catch(_){}
     try{R.seen=Number(localStorage.getItem(K+"_SEEN")||R.list.length)||0}catch(_){}
     function txt(x){
@@ -728,6 +733,7 @@ var MEGA_LZ=(function(){
         var code=res&&res.code!=null?Number(res.code):null,state;
         if(code===9220||code===9280||/No records found/i.test(txt(res))||(!threw&&(code==null||code===3000)))state="ok";   // empty report = access OK
         else if(G.isLimit(res))return;                        // a busy answer says nothing about access
+        else if(/\b3330\b|Invalid criteria/i.test(txt(res)))return;   // V22.16: a search on a missing field is not an access problem
         else if(G.denied(res))state="denied";
         else if(G.notFound(res))state="missing";
         else if(!threw&&code!=null)state="ok";                // e.g. a field error: the report itself was reachable
@@ -1364,6 +1370,7 @@ function megaHealthKind(key,status,detail){
   if(/\b(9220|9280)\b|No records (?:exist|found)/i.test(m))return "";
   if(/2955|API call limit|"status":429|simultaneously initiated/i.test(m))return "";            // V22.3: the API guard writes ONE entry per limit episode
   if(/\b(3330|2945)\b|Invalid criteria/i.test(m))return "api";
+  if(/MEGA_TIMEOUT|timed out/i.test(m))return "api";   // V22.16: a slow read is retried and the saved copy is shown - info, not an error
   if(String(key).startsWith("meta:")||/Invalid Configuration/i.test(m))return "api";
   // V21.17: "Improper Configuration" (Zoho refuses a search on a field) and "Failed to fetch"
   // (a short network drop that the widget retries) are handled where they happen; the
@@ -1944,7 +1951,7 @@ function systemNotificationsForUser(){
   return out.sort((a,b)=>notificationSortTime(b.time)-notificationSortTime(a.time)).slice(0,100);
 }
 function updateNotificationBell(){const badge=$("notificationCount");if(!badge)return;const read=notificationReadSet(),all=systemNotificationsForUser(),unread=all.filter(n=>!read.has(n.id)).length;badge.textContent=unread>99?"99+":String(unread);badge.classList.toggle("hidden",unread===0);if(S.notifications.open)renderNotificationPanel()}
-function renderNotificationPanel(){const panel=$("notificationPanel");if(!panel)return;const read=notificationReadSet(),rows=systemNotificationsForUser(),unread=rows.filter(n=>!read.has(n.id)).length;panel.innerHTML=`<div class="notification-panel-head"><div><div class="strong">System Alerts</div><div class="tiny muted">${unread} unread • alerts for ${h(personDisplay(S.user)||S.user||"current user")}</div></div><button type="button" class="btn link sm" data-notification-read-all>Mark all read</button></div><div class="notification-panel-body">${rows.length?rows.map(n=>`<button type="button" class="notification-item ${read.has(n.id)?"":"unread"}" data-notification-id="${h(n.id)}" data-notification-assignment="${h(n.assignmentId||"")}"><span class="ni">${h(n.icon||"!")}</span><span><span class="nt">${h(n.title)}</span><span class="nd">${h(n.detail||"")}</span></span><span class="nm">${h(n.time?displayDateTime(n.time):"")}</span></button>`).join(""):`<div class="notification-empty"><b>No system alerts</b><br>New assignments, due work and workflow actions will appear here.</div>`}</div>`;panel.classList.toggle("hidden",!S.notifications.open)}
+function renderNotificationPanel(){const panel=$("notificationPanel");if(!panel)return;const read=notificationReadSet(),rows=systemNotificationsForUser(),unread=rows.filter(n=>!read.has(n.id)).length;panel.innerHTML=`<div class="notification-panel-head"><div><div class="strong">System Alerts</div><div class="tiny muted">${unread} unread • alerts for ${h(personDisplay(S.user)||S.user||"current user")}</div></div><div style="display:flex;gap:6px;align-items:center"><button type="button" class="btn link sm" data-notification-read-all>Mark all read</button><button type="button" class="mega-bell-x" data-notification-close title="Close" aria-label="Close">✕</button></div></div><div class="notification-panel-body">${rows.length?rows.map(n=>`<button type="button" class="notification-item ${read.has(n.id)?"":"unread"}" data-notification-id="${h(n.id)}" data-notification-assignment="${h(n.assignmentId||"")}"><span class="ni">${h(n.icon||"!")}</span><span><span class="nt">${h(n.title)}</span><span class="nd">${h(n.detail||"")}</span></span><span class="nm">${h(n.time?displayDateTime(n.time):"")}</span></button>`).join(""):`<div class="notification-empty"><b>No system alerts</b><br>New assignments, due work and workflow actions will appear here.</div>`}</div>`;panel.classList.toggle("hidden",!S.notifications.open)}
 function toggleNotificationPanel(){S.notifications.open=!S.notifications.open;renderNotificationPanel()}
 function closeNotificationPanel(){S.notifications.open=false;const p=$("notificationPanel");if(p)p.classList.add("hidden")}
 
@@ -3585,6 +3592,7 @@ function legacyWire(){
     const runtimeRefresh=e.target.closest("[data-runtime-refresh]");if(runtimeRefresh){closeModal();return guarded(refreshData)}
     const healthRefresh=e.target.closest("[data-runtime-health-refresh]");if(healthRefresh)return guarded(async()=>{busy("Checking Creator sources…");try{await Promise.all([safeSource(CONFIG.REPORTS.projects,"Project master"),safeSource(CONFIG.REPORTS.drawings,"Drawing master"),safeSource(CONFIG.REPORTS.employees,"Employee master")]);closeModal();openSystemHealthModal()}finally{idle()}})
     const nread=e.target.closest("[data-notification-read-all]");if(nread){e.stopPropagation();return markAllNotificationsRead()}
+    if(e.target.closest("[data-notification-close]")){e.stopPropagation();return closeNotificationPanel()}
     const nitem=e.target.closest("[data-notification-id]");if(nitem){e.stopPropagation();markNotificationRead(nitem.dataset.notificationId);const aid=nitem.dataset.notificationAssignment;closeNotificationPanel();if(aid)return guarded(()=>openAssignment(aid));return}
     if(!e.target.closest("#notificationPanel")&&!e.target.closest("#notificationBell"))closeNotificationPanel();
     const v=e.target.closest("[data-view-jump]");if(v)return setView(v.dataset.viewJump);
@@ -8204,7 +8212,7 @@ patch("v208FetchTrackingForProject",()=>v208FetchTrackingForProject,f=>{v208Fetc
 
 /* ---------- 5. Duplicate check before every create ---------- */
 function keyOf(data){
-  const wk=AF.workKey&&sc(data?.[AF.workKey]).trim();if(wk)return {field:AF.workKey,value:wk};
+  const wk=AF.workKey&&S.capabilities.workKey!==false&&sc(data?.[AF.workKey]).trim();if(wk)return {field:AF.workKey,value:wk};
   const lk=AF.logicalTaskKey&&sc(data?.[AF.logicalTaskKey]).trim();if(lk)return {field:AF.logicalTaskKey,value:lk};
   return null;
 }
@@ -8228,7 +8236,11 @@ patch("addRecord",()=>addRecord,f=>{addRecord=f},base=>async function(data){
           const rows=await fetchRecords(CONFIG.REPORTS.tracking,`(${k.field} == "${creatorCriteriaEscape(k.value)}")`,1);
           const hit=(rows||[]).find(r=>sc(r[k.field])===k.value);
           if(hit){ingestRow(hit);throw dupError(hit)}
-        }catch(e){if(e&&e.code==="MEGA_DUPLICATE")throw e;log("duplicate check skipped (Zoho read failed)",e)}
+        }catch(e){if(e&&e.code==="MEGA_DUPLICATE")throw e;
+          // V22.16: "Variable Work_Key does not exist" - the field is not in Zoho: stop using it, check by Logical_Task_Key instead
+          if(k.field===AF.workKey&&/Work_Key|3330|Invalid criteria/i.test(errorText(e))){S.capabilities.workKey=false;const k2=keyOf(data);
+            if(k2){try{const rows=await fetchRecords(CONFIG.REPORTS.tracking,`(${k2.field} == "${creatorCriteriaEscape(k2.value)}")`,1);const hit=(rows||[]).find(r=>sc(r[k2.field])===k2.value);if(hit){ingestRow(hit);throw dupError(hit)}}catch(e2){if(e2&&e2.code==="MEGA_DUPLICATE")throw e2}}}
+          else log("duplicate check skipped (Zoho read failed)",e)}
       }
     }
   }
@@ -9556,7 +9568,7 @@ console.info(`[${BUILD}] loaded`);
    ====================================================================== */
 try{(function V22(){
 "use strict";
-const BUILD="V22.15";
+const BUILD="V22.16";
 const log=(...a)=>{try{console.warn("[V22]",...a)}catch(_){}};
 const say=(m,t="warn")=>{try{toast(m,t)}catch(_){}};
 const sc=v=>{try{return String(scalar(v)??"")}catch(_){return v==null?"":String(v)}};
@@ -9933,7 +9945,7 @@ function popupCheck(quiet){
     const open=!el("modalBackdrop")?.classList.contains("hidden");
     if(open){say(`${fresh.length} task${fresh.length===1?"":"s"} waiting for you. See My Work → To check.`,"good");return}
     openModal("Waiting for you",`${fresh.length} new item${fresh.length===1?"":"s"}`,
-      `<div class="v22-pop">${fresh.slice(0,12).map(x=>`<div class="v22-pop-row"><span class="v22-chip s${x.__c?1:stepOf(x)}">${esc(x.__c?"💬 Comment":isReturned(x)?"Returned to you":stepOf(x)===2?"To check":"To issue")}</span><div><b>${esc(sc(x[AF.projectCode]))} • ${esc(sc(x[AF.shortName])||"")}${sc(x[AF.tagNo])?" • "+esc(sc(x[AF.tagNo])):""}</b><small>${x.__c?`${esc(x.__c.by||"")}: ${esc(String(x.__c.detail||"").replace(/\s+—\s+by\s+.*$/,"").slice(0,120))}${(x.__c.files||[]).length?` • 📎 ${x.__c.files.length} file(s)`:""}`:`${esc(ownerOf(x))} • ${esc(rev(x))}${isReturned(x)&&sc(x[AF.returnReason])?" • "+esc(sc(x[AF.returnReason]).slice(0,80)):""}`}</small></div><button class="btn sm primary" data-v22-open="${esc(idOf(x))}">Open</button></div>`).join("")}</div>`,
+      `<div class="v22-pop">${fresh.slice(0,12).map(x=>`<div class="v22-pop-row"><span class="v22-chip s${x.__c?1:stepOf(x)}">${esc(x.__c?"💬 Comment":isReturned(x)?"Returned to you":stepOf(x)===2?"To check":"To issue")}</span><div><b>${esc(sc(x[AF.projectCode]))} • ${esc(sc(x[AF.shortName])||"")}${sc(x[AF.tagNo])?" • "+esc(sc(x[AF.tagNo])):""}</b><small>${x.__c?`${esc(x.__c.by||"")}: ${esc(String(x.__c.detail||"").replace(/\s+—\s+by\s+.*$/,"").slice(0,120))}${(x.__c.files||[]).length?` • 📎 ${x.__c.files.length} file(s)`:""}`:`${esc(ownerOf(x))} • ${esc(rev(x))}${isReturned(x)&&sc(x[AF.returnReason])?" • "+esc(sc(x[AF.returnReason]).slice(0,80)):""}`}</small></div>${x.__c?`<button class="btn sm primary" data-v22-open="${esc(idOf(x))}">Open</button>`:`<span style="display:flex;gap:6px">${stepOf(x)===2&&allowed(x).includes("check")?`<button class="btn sm primary" data-v22-popgo="check" data-id="${esc(idOf(x))}">✓ Check now</button>`:stepOf(x)===3&&allowed(x).includes("issue")?`<button class="btn sm primary" data-v22-popgo="issue" data-id="${esc(idOf(x))}">★ Issue now</button>`:""}<button class="btn sm ${isReturned(x)?"primary":""}" data-v22-open="${esc(idOf(x))}">Open</button></span>`}</div>`).join("")}</div>`,
       `<button class="btn" data-modal="close">Later</button><button class="btn primary" data-v22-gocheck>Open My Work</button>`);
   }catch(e){log("popup",e)}
 }
@@ -10266,6 +10278,9 @@ document.addEventListener("click",e=>{
   if((x=t.closest("[data-v22-act]"))){e.preventDefault();e.stopImmediatePropagation();return act(x.dataset.v22Act,x.dataset.id)}
   if((x=t.closest("[data-v22-do]"))){e.preventDefault();e.stopImmediatePropagation();return act(x.dataset.v22Do,x.dataset.id)}
   if((x=t.closest("[data-v22-open]"))){e.preventDefault();e.stopImmediatePropagation();try{closeModal()}catch(_){}return (typeof guarded==="function"?guarded:(f=>f()))(()=>openAssignment(x.dataset.v22Open))}
+  // V22.16: pop-up "Check now" / "Issue now": open the task AND the check / issue window in one click
+  if((x=t.closest("[data-v22-popgo]"))){e.preventDefault();e.stopImmediatePropagation();const id=x.dataset.id,what=x.dataset.v22Popgo;try{closeModal()}catch(_){}
+    return (typeof guarded==="function"?guarded:(f=>f()))(async()=>{await openAssignment(id);setTimeout(()=>act(what,id),250)})}
   if(t.closest("[data-v22-gocheck]")){e.preventDefault();e.stopImmediatePropagation();try{closeModal()}catch(_){}try{L21().setMyTab&&L21().setMyTab("chk")}catch(_){}S.view="mine";return renderView()}
   if((x=t.closest("[data-v22-view]"))){e.preventDefault();e.stopImmediatePropagation();return (typeof guarded==="function"?guarded:(f=>f()))(()=>preview(x.dataset.id,x.dataset.field,x.dataset.path,x.dataset.name))}
   if((x=t.closest("[data-v22-remind]"))){e.preventDefault();e.stopImmediatePropagation();return (typeof guarded==="function"?guarded:(f=>f()))(()=>remind(String(x.dataset.v22Remind).split(",").filter(Boolean)))}
@@ -11196,14 +11211,19 @@ patch("updateRecord",()=>updateRecord,f=>{updateRecord=f},base=>async function(i
 });
 // My Work for the checker / issuer: refreshed every 2 minutes while the widget is open and visible,
 // so "To check / To issue" and the pop-ups come quickly (3-4 small reads)
-setInterval(async()=>{
+let myRefAt=0,myRefBusy=false;
+async function myRefresh(){
   try{
-    if(S.demo||!(S.v21&&S.v21.live)||document.hidden||!actor()||!navigator.onLine)return;
+    if(myRefBusy||S.demo||!(S.v21&&S.v21.live)||document.hidden||!actor()||!navigator.onLine)return;
+    myRefBusy=true;myRefAt=Date.now();
     if(typeof v208EnsureMyTracking==="function")await v208EnsureMyTracking(true);
     popupCheck(true);try{notifyCheck()}catch(_){}
     if(S.view==="mine")try{renderView()}catch(_){}
-  }catch(e){log("my work refresh",e)}
-},2*60000);
+  }catch(e){log("my work refresh",e)}finally{myRefBusy=false}
+}
+setInterval(myRefresh,2*60000);
+// V22.16: coming back to the widget (other tab / window) checks at once (at most every 30 s)
+try{document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now()-myRefAt>30000)setTimeout(myRefresh,600)});window.addEventListener("focus",()=>{if(Date.now()-myRefAt>30000)setTimeout(myRefresh,600)})}catch(_){}
 
 window.MEGA_V22={build:BUILD,stepOf,allowed,toCheckRows,returnedToMe,familyFiles,canUpload,canView,exportRows,remind,isSelfRoot,ownerOf,isOwner,isChecker,isAssigner,waitingFor,popupCheck,dataCheck,accessCheck,issuerVal,isIssuer,openChat,chatMsgs,notifyCheck,computeFill,fillReport,dataFill,summaryFor};
 // first pop-up after the start-up data is in
@@ -11250,7 +11270,8 @@ console.info(`[${BUILD}] loaded`);
       ".mega-safe{max-width:760px;margin:40px auto;border:1px solid #f5b5ae;background:#fff;border-radius:16px;padding:20px 22px;box-shadow:0 8px 24px rgba(16,24,40,.08);font-size:13px;color:#344054}",
       ".mega-safe h3{margin:0 0 6px;font-size:16px;color:#8a1c12}.mega-safe.wait{border-color:#d6e4fb}.mega-safe.wait h3{color:#1d3a6b}",
       ".mega-safe code{display:block;margin:10px 0;padding:8px 10px;background:#f9fafb;border-radius:8px;font-size:11px;white-space:pre-wrap;word-break:break-word;color:#475467}",
-      ".mega-safe .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}"
+      ".mega-safe .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}",
+      ".mega-bell-x{border:0;background:#f2f4f7;color:#344054;border-radius:8px;width:28px;height:28px;cursor:pointer;font-size:13px;font-weight:900;line-height:28px;padding:0}.mega-bell-x:hover{background:#fee4e2;color:#b42318}"
     ].join("\n");
     document.head.appendChild(st);
   }catch(e){log("css",e)}
@@ -11299,6 +11320,8 @@ console.info(`[${BUILD}] loaded`);
     var t=e.target;if(!t||!t.closest)return;
     if(t.closest("[data-mega-safe-retry]")){e.preventDefault();try{renderView()}catch(_){}return}
     if(t.closest("[data-mega-safe-home]")){e.preventDefault();try{S.view="projects";renderView()}catch(_){}return}
+    // the alerts list closes when you click outside it
+    try{var pn=document.getElementById("notificationPanel");if(pn&&!pn.classList.contains("hidden")&&!t.closest("#notificationPanel")&&!t.closest("#notificationBell")&&typeof closeNotificationPanel==="function")closeNotificationPanel()}catch(_){}
   },true);
   console.info("[V22.15] stable screen loaded");
 })();
