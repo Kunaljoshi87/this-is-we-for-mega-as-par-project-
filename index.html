@@ -1,12 +1,12 @@
 <!DOCTYPE html>
 <!--
 ========================================================================
- MEGA ENGINEERING | PROJECT DESIGN CONTROL  -  Zoho Creator widget  -  V22.18
+ MEGA ENGINEERING | PROJECT DESIGN CONTROL  -  Zoho Creator widget  -  V22.19
 ========================================================================
  HOW TO INSTALL
    1. Open the widget code in Zoho Creator.
    2. Delete ALL old code.
-   3. Paste this whole file and save. The badge at the top shows "V22.18".
+   3. Paste this whole file and save. The badge at the top shows "V22.19".
 
  >>> ALL SETTINGS ARE IN ONE PLACE: the "MEGA SETTINGS" block, the first
      SCRIPT below (report names, projects list, waiting times, speed,
@@ -169,6 +169,10 @@
                       messages (3 s) with plain-language meaning of every error;
                       bell = unread only, Clear all; pop-up for new tasks
                       (▶ Start); owner upload -> Submitted for check automatically.
+                      V22.19: BOM Assign screen - "N skipped tags hidden – why?"
+                      opens the list of skipped tags grouped by Department Code
+                      → Equipment Category rule; clear message when ALL tags of
+                      a project are skipped.
 
  SAFETY DESIGN
    - Each layer replaces functions only if they exist, and wraps every
@@ -188,7 +192,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light">
-<title>MEGA Engineering | Project Design Control V22.18</title>
+<title>MEGA Engineering | Project Design Control V22.19</title>
 <script src="https://static.zohocdn.com/creator/widgets/version/2.0/widgetsdk-min.js"></script>
 <style>
 :root{
@@ -417,7 +421,7 @@ html{overflow-y:scroll;scrollbar-gutter:stable}</style>
 <header class="topbar">
   <div class="topbar-inner">
     <div class="logo">ME</div>
-    <div class="brand"><small>MEGA ENGINEERING</small><h1>Project Design Control <span id="buildBadge" style="font-size:10px;font-weight:900;padding:4px 7px;border-radius:999px;background:#ffffff22;border:1px solid #ffffff38;vertical-align:middle">V22.18</span></h1></div>
+    <div class="brand"><small>MEGA ENGINEERING</small><h1>Project Design Control <span id="buildBadge" style="font-size:10px;font-weight:900;padding:4px 7px;border-radius:999px;background:#ffffff22;border:1px solid #ffffff38;vertical-align:middle">V22.19</span></h1></div>
     <div class="top-search"><input id="globalSearch" placeholder="Universal search: tag, project, drawing, equipment, person, PDS…"><span class="search-mark">⌕</span></div>
     <div class="notification-wrap"><button id="notificationBell" class="notification-bell" type="button" title="System alerts">🔔<span id="notificationCount" class="notification-count hidden">0</span></button></div>
     <div id="connectionPill" class="connection-pill"><span class="dot"></span><span id="connectionText">Connecting</span></div><div id="sessionPill" class="session">Connecting to Zoho Creator…</div>
@@ -569,7 +573,7 @@ var MEGA_SETTINGS={
     var K="MEGA_ERRLOG",MAX=(MEGA_SETTINGS.ERRORS&&MEGA_SETTINGS.ERRORS.KEEP)||60;
     var R=window.MEGA_ERR={list:[],api:[],seen:0,listeners:[]};
     // V22.5: errors saved by an OLDER version are not shown again after an update (they were already fixed)
-    var BUILD_ID="V22.18";
+    var BUILD_ID="V22.19";
     try{var old=JSON.parse(localStorage.getItem(K)||"[]");if(Array.isArray(old))R.list=old.filter(function(x){return x&&x.build===BUILD_ID}).slice(-MAX);if(Array.isArray(old)&&old.length!==R.list.length){localStorage.setItem(K,JSON.stringify(R.list));localStorage.setItem(K+"_SEEN",String(R.list.length))}}catch(_){}
     try{R.seen=Number(localStorage.getItem(K+"_SEEN")||R.list.length)||0}catch(_){}
     function txt(x){
@@ -6948,6 +6952,30 @@ function skipOn(a){
     return SKIP_DESIGNS.map(skipNorm).filter(Boolean).some(w=>sh===w||nm===w||(w.length>3&&nm.includes(w)));
   }catch(_){return false}                              // on any doubt: show every tag
 }
+/* V22.19: WHY a tag is skipped - the Department Code + Equipment Category pair that matched */
+function skipReason(a,u){
+  try{
+    const g=u.group||{},eq=g.eq||u.eq||null;
+    const pairs=[[prop(eq,"department"),prop(eq,"equipmentCategory")],[sc(g.department),sc(g.equipmentCategory)||sc(u.category)]];
+    if(!pairs.some(([d,c])=>d&&c)){const v=unitView(a,u)||{};pairs.push([v.dept,v.category])}
+    const hit=pairs.find(([d,c])=>!!(d&&c)&&SKIP_SET.has(skipNorm(d)+"|"+skipNorm(c)));
+    return hit?{dept:sc(hit[0]),cat:sc(hit[1])}:{dept:"",cat:""};
+  }catch(_){return {dept:"",cat:""}}
+}
+function skipListHtml(a){
+  const L=a._skipList||[];if(!L.length)return "";
+  const by=new Map();
+  for(const u of L){const r=skipReason(a,u),k=`${r.dept} → ${r.cat}`;if(!by.has(k))by.set(k,[]);by.get(k).push(u)}
+  const rows=[...by.entries()].sort((x,y)=>y[1].length-x[1].length).map(([k,us])=>`<tr><td><b>${esc(k)}</b></td><td style="text-align:center"><b>${us.length}</b></td><td class="tiny">${us.slice(0,60).map(u=>{const g=u.group||{},eq=g.eq||u.eq||{};const t=sc(u.tag||g.tag||prop(eq,"tag"));const n=sc(u.name||g.name||prop(eq,"name"));return esc(t+(n?" ("+n+")":""))}).join(", ")}${us.length>60?` … +${us.length-60}`:""}</td></tr>`).join("");
+  return `<details class="v22-skip"${a._skipOpen?" open":""} data-v22-skipbox><summary><b>${L.length} tag${L.length===1?"":"s"} skipped for this BOM design</b> – click to see why</summary>
+    <div class="tiny muted" style="margin:6px 0">These tags are not shown because their <b>Department Code</b> + <b>Equipment Category</b> is in the BOM skip list (MEGA SETTINGS → SKIP_TAGS). They are not part of the Bill of Material work. PDS and all other designs still show them. To assign one of these categories in BOM, remove it from SKIP_TAGS.</div>
+    <div class="v21-bm-table"><table><thead><tr><th>Skip rule (Department Code → Equipment Category)</th><th>Tags</th><th>Tag (equipment)</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
+}
+try{
+  document.addEventListener("click",e=>{const t=e.target;if(!t||!t.closest||!t.closest("[data-v22-skipopen]"))return;e.preventDefault();e.stopImmediatePropagation();try{const a=V.assign;if(!a)return;a._skipOpen=!a._skipOpen;keepScroll(()=>drawAssign());setTimeout(()=>{const d=document.querySelector("[data-v22-skipbox]");if(d&&a._skipOpen)d.scrollIntoView({behavior:"smooth",block:"nearest"})},50)}catch(err){log("skip list",err)}},true);
+  document.addEventListener("toggle",e=>{try{if(e.target&&e.target.matches&&e.target.matches("[data-v22-skipbox]")&&V.assign)V.assign._skipOpen=e.target.open}catch(_){}},true);
+  const st=document.createElement("style");st.textContent=".v22-skip{margin:6px 0 8px;border:1px solid #f7d58a;background:#fffaeb;border-radius:10px;padding:8px 12px;font-size:12px}.v22-skip summary{cursor:pointer;color:#7a4b00}.v22-skip table td{vertical-align:top;padding:5px 8px}";document.head.appendChild(st);
+}catch(_){}
 function isSkippedUnit(a,u){
   try{
     if(!u||u.key==="PROJECT")return false;
@@ -6976,7 +7004,7 @@ function unitsFor(a){
   if(a.mode===MODE_PDS){try{list=v205PdsAllUnits(a.code)||[]}catch(e){log("pds units",e);return[]}}
   else{try{list=v211ScopeUnits(a.mode)||[]}catch(e){log("scope units",e);return[]}}
   // remove skipped tags (Department Code + Equipment Category list above)
-  try{if(skipOn(a)){const before=list.length;list=list.filter(u=>!isSkippedUnit(a,u));a._skipped=before-list.length}else a._skipped=0}catch(e){log("skip tags",e)}
+  try{if(skipOn(a)){const sk=[];list=list.filter(u=>{const x=isSkippedUnit(a,u);if(x)sk.push(u);return !x});a._skipped=sk.length;a._skipList=sk}else{a._skipped=0;a._skipList=[]}}catch(e){log("skip tags",e)}
   return list;
 }
 function unitView(a,u){
@@ -7178,7 +7206,7 @@ function drawAssign(){
       const st=a.mode===MODE_PDS&&(u.statuses||[]).length?`<span class="v217a-tag">${esc(u.statuses.join(", "))}</span>`:"";
       const who=ex.length?`<span class="v217a-tag done" title="${esc(names.join(", "))}">✓ ${esc(names.slice(0,2).join(", "))}${names.length>2?` +${names.length-2}`:""}</span>`:`<span class="v217a-tag new">New</span>`;
       return `<label class="v218-unit ${on?"selected":""} ${ex.length?"assigned":""}"><input type="checkbox" class="v218-unit-check" value="${esc(u.key)}" ${on?"checked":""}><div class="v218-unit-main"><b>${esc(unitLabel(a,u))}</b><span>${esc(unitMeta(a,u))}</span></div><div class="v218-unit-side">${st}${who}</div></label>`;
-    }).join("")+(rows.length>shown.length?`<button type="button" class="btn sm v218-more" data-v218-more>Show ${Math.min(300,rows.length-shown.length)} more (${rows.length-shown.length} hidden)</button>`:""):`<div class="v217a-empty"><b>No matching ${esc(label)}</b><span>Clear the filters or the search.</span></div>`;
+    }).join("")+(rows.length>shown.length?`<button type="button" class="btn sm v218-more" data-v218-more>Show ${Math.min(300,rows.length-shown.length)} more (${rows.length-shown.length} hidden)</button>`:""):(a._skipped&&!all.length?`<div class="v217a-empty"><b>All ${a._skipped} tags of this project are skipped for BOM</b><span>Every tag here has a Department Code + Equipment Category from the BOM skip list, so there is nothing to assign in this design. Open “${a._skipped} skipped tags hidden – why?” above to see the list.</span></div>`:`<div class="v217a-empty"><b>No matching ${esc(label)}</b><span>Clear the filters or the search.</span></div>`);
     const fcount=fields.filter(f=>(a.f[f.k]||[]).length).length;
     const filters=`<div class="v219-fbox"><div class="v219-fhead"><div><b>Filters</b><span>Use any list, in any order.</span></div>${fcount?`<button type="button" class="btn sm" data-v219-fclear>✕ Clear (${fcount})</button>`:""}</div><div class="v219-fgrid">${fields.map(f=>{const sel=a.f[f.k]||[];const o=fOptions(a,fields,all,f);
       // the empty box already tells what is left: "Only: X" or "All 5 values"
@@ -7192,7 +7220,7 @@ function drawAssign(){
       <div class="v218-assign-grid ${fields.length?"v219-side-layout":"no-panel"}">
        <div class="v218-assign-left">
         ${proj?"":`<div class="v218-tools"><div class="v217a-search"><span>⌕</span><input id="v218Q" class="input" placeholder="Search tag, equipment, section…" value="${esc(a.q)}"></div><button type="button" class="btn sm" data-v218-sel-all>☑ Select all (${rows.length})</button><button type="button" class="btn sm" data-v218-sel-none>Clear</button></div>
-        <div class="v218-meta"><span>Showing <b>${rows.length}</b> of ${all.length}${fcount?` • ${fcount} filter${fcount===1?"":"s"} on`:""}${a._skipped?` • <span title="Department Code + Equipment Category in the skip list">${a._skipped} skipped tag${a._skipped===1?"":"s"} hidden</span>`:""}</span></div>`}
+        <div class="v218-meta"><span>Showing <b>${rows.length}</b> of ${all.length}${fcount?` • ${fcount} filter${fcount===1?"":"s"} on`:""}${a._skipped?` • <a class="v22-link" data-v22-skipopen title="See which tags are skipped and why">${a._skipped} skipped tag${a._skipped===1?"":"s"} hidden – why?</a>`:""}</span></div>${skipListHtml(a)}`}
         <div class="v218-units">${list}</div>
        </div>
        ${fields.length?`<aside class="v219-fside">${filters}</aside>`:""}
@@ -9367,7 +9395,7 @@ try{
 }catch(_){}
 // a damaged download (Zoho sent the file as text) is reported at once
 patch("binaryStringToBlob",()=>binaryStringToBlob,f=>{binaryStringToBlob=f},base=>function(content,mime){
-  try{if(typeof content==="string"&&content.indexOf(" ")>=0&&!/^text\//.test(String(mime||""))&&window.MEGA_ERR)MEGA_ERR.add("error","Downloaded file may be damaged: Zoho returned it as text (contains replacement characters)",String(mime||""))}catch(_){}
+  try{if(typeof content==="string"&&content.indexOf("�")>=0&&!/^text\//.test(String(mime||""))&&window.MEGA_ERR)MEGA_ERR.add("error","Downloaded file may be damaged: Zoho returned it as text (contains replacement characters)",String(mime||""))}catch(_){}
   return base.apply(this,arguments);
 });
 
@@ -9593,7 +9621,7 @@ console.info(`[${BUILD}] loaded`);
    ====================================================================== */
 try{(function V22(){
 "use strict";
-const BUILD="V22.18";
+const BUILD="V22.19";
 const log=(...a)=>{try{console.warn("[V22]",...a)}catch(_){}};
 const say=(m,t="warn")=>{try{toast(m,t)}catch(_){}};
 const sc=v=>{try{return String(scalar(v)??"")}catch(_){return v==null?"":String(v)}};
@@ -10061,7 +10089,7 @@ async function fileBlob(id,field,path,name,open){
 }
 /* V22.8 DIRECT DOWNLOAD FROM ZOHO
    Zoho's widget file API (FILE.readFile) returns binary files (xlsx, pdf,
-   dwg, zip …) as TEXT - bytes above 127 become " " and the file is damaged.
+   dwg, zip …) as TEXT - bytes above 127 become "�" and the file is damaged.
    So in DOWNLOAD_MODE "web" the widget opens Zoho's own download address in
    a new tab: the browser receives the original file from Zoho, exactly as
    stored, with your Zoho login. PDF / pictures open in the browser, others
